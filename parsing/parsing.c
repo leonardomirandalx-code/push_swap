@@ -53,7 +53,7 @@ int	validation(char **tokens, t_options *op, t_stack **stack_a)
 	i = 0;
 	while (tokens[i])
 	{
-		if (is_number(tokens[i]) == NUMBER)
+		if (is_number(tokens[i]))
 		{
 			if (check_stack(tokens[i], stack_a))
 				return (1);
@@ -62,7 +62,7 @@ int	validation(char **tokens, t_options *op, t_stack **stack_a)
 			return (1);
 		i++;
 	}
-	return (is_dup(*stack_a));
+	return (INVALID);
 }
 
 int	parse_args(int argc, char **argv, t_options *options,
@@ -87,5 +87,5 @@ int	parse_args(int argc, char **argv, t_options *options,
 		free_words(splits, count);
 		i++;
 	}
-	return (!*stack_a);
+	return (!*stack_a || is_dup(*stack_a));
 }
