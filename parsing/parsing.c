@@ -80,10 +80,7 @@ int	parse_args(int argc, char **argv, t_options *options,
 			return (1);
 		count = count_words(argv[i]);
 		if (count == 0 || validation(splits, options, stack_a))
-		{
-			free_words(splits, count);
-			return (1);
-		}
+			return (free_words(splits, count), 1);
 		free_words(splits, count);
 		i++;
 	}
