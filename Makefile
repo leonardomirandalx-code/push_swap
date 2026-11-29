@@ -10,6 +10,7 @@ SRC = parsing/parsing.c \
       helpers/helpers.c \
       helpers/cleanup.c \
       helpers/stack_utils.c \
+      helpers/small_algorithm.c \
       actions/actions.c \
       actions/double_actions.c \
       core/disorder.c \

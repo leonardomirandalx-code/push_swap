@@ -6,7 +6,7 @@
 /*   By: tisilva <tisilva@student.42lisboa.com>     +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/27 08:17:46 by tisilva           #+#    #+#             */
-/*   Updated: 2026/11/29 00:58:31 by leomiran         ###   ########.fr       */
+/*   Updated: 2026/11/29 21:19:47 by leomiran         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -34,21 +34,32 @@ static unsigned int	find_min(t_stack *a)
 	return (pos_min);
 }
 
-void	simple_algorithm(t_data *data)
+static void	min_to_top(t_data *data, unsigned int size)
 {
 	unsigned int	pos_min;
+
+	pos_min = find_min(data->a);
+	if (pos_min <= size / 2)
+		while (pos_min-- > 0)
+			rotate(data, &data->a, 'a');
+	else
+		while (pos_min++ < size)
+			reverse_rotate(data, &data->a, 'a');
+}
+
+void	simple_algorithm(t_data *data)
+{
 	unsigned int	size;
 
 	size = stacksize(data->a);
+	if (size <= 5)
+	{
+		small_algorithm(data);
+		return ;
+	}
 	while (!is_sorted(data->a))
 	{
-		pos_min = find_min(data->a);
-		if (pos_min <= size / 2)
-			while (pos_min-- > 0)
-				rotate(data, &data->a, 'a');
-		else
-			while (pos_min++ < size)
-				reverse_rotate(data, &data->a, 'a');
+		min_to_top(data, size);
 		if (!is_sorted(data->a))
 		{
 			size--;

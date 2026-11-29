@@ -117,5 +117,6 @@ void			putstr(char *str);
 void			simple_algorithm(t_data *data);
 void			medium_algorithm(t_data *data);
 void			complex_algorithm(t_data *data);
+void			small_algorithm(t_data *data);
 
 #endif

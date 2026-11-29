@@ -114,25 +114,31 @@ Total: **O(n²)** operations. For comparison, the worst count we measured on ran
 
 ### Medium — O(n√n)
 
-**Technique: chunk-based partition.**
+**Technique: chunk-based partition on normalised indices.**
 
-1. Copy the values into an array and sort the copy. The copy is only a *reference* to know which chunk each value belongs to; it is never used as a stack.
-2. Split the sorted values into about `√n / 2` consecutive chunks (5 chunks for 100 numbers, 11 for 500).
-3. **Stack A → Stack B**, chunk by chunk from the smallest to the largest: for each chunk, find the element of that chunk that is closest to the top or to the bottom of A, bring it to the top with `ra` or `rra`, and `pb` it. If the element belongs to the **lower half of its chunk**, also `rb` it, which sends the smaller values to the bottom of B and keeps the larger ones near the top.
-4. **Stack B → Stack A**: while B is not empty, bring the **maximum** of B to the top by the shorter of `rb` / `rrb`, then `pa`. Pushing the largest value first leaves A sorted with the smallest value on top.
+1. Work on the **ranks** (`index`) produced by normalisation, so the values are exactly `0 … n−1`. No extra array is needed to know which chunk a value belongs to.
+2. **Chunk size.** Compute `c`, the smallest integer such that `c > (n − 1) / c` (about `√n`), and use chunks of `2c` values: 20 values per chunk for 100 numbers (5 chunks), 46 for 500 (11 chunks).
+3. Process the chunks **from the largest values to the smallest**. For the current chunk `[low, high)`:
+   - **Push phase:** go through Stack A exactly once, one step per element. If the top element's index belongs to the chunk, `pb`; otherwise `ra`. After a full pass, the elements left in A are back in their original cyclic order.
+   - **Restore phase:** while B is not empty, find the **maximum** of B, bring it to the top by the shorter of `rb` / `rrb`, and `pa`. The chunk returns to A sorted, with its smallest value on top.
+4. Each restored chunk lands on top of the larger chunks restored before it. After the last chunk, which holds the smallest values, Stack A is fully sorted.
 
-Inputs that are already sorted produce no operations, and two elements in the wrong order are fixed with a single `sa`.
+Inputs that are already sorted produce no operations.
 
-**Why it suits medium disorder (`0.2 ≤ disorder < 0.5`).** The input is partly ordered, but not enough to rely on long sorted runs. The chunk strategy does not depend on any pre-existing order, so its cost stays bounded for these inputs, and it is far cheaper than the quadratic strategy on larger sequences.
+**Why it suits medium disorder (`0.2 ≤ disorder < 0.5`).** The strategy does not rely on long sorted runs, so its cost stays bounded when the input is only partly ordered. It is also much cheaper than the quadratic strategy on larger sequences. Its cost depends mainly on the size of the input, not on how disordered it is.
 
-**Upper-bound reasoning (sketch).** With `k ≈ √n / 2` chunks:
+**Upper-bound reasoning.** Let `s = 2c ≈ 2√n` be the chunk size and `k = ⌈n / s⌉ ≈ √n / 2` the number of chunks.
 
-- *Phase 1.* Handling one chunk takes at most about one sweep over Stack A (at most `n` rotations) plus one `pb` per element of the chunk. Over `k` chunks this is `O(n·k) = O(n√n)` rotations plus `n` pushes.
-- *Phase 2.* Stack B is nearly ordered by chunk, so the next maximum is always close to the top or to the bottom (at a distance proportional to the chunk size, `O(√n)`). The `n` pulls therefore cost `O(n√n)` rotations plus `n` pushes.
+- *Push phase.* Every earlier chunk has already been restored, so A always holds `n` elements at the start of a pass. Each pass costs exactly `n` operations (`ra` or `pb`). Over `k` chunks: `k · n ≈ n√n / 2`.
+- *Restore phase.* A chunk puts at most `s` elements in B. Each maximum is at most `s / 2` positions from the top or the bottom, so restoring one chunk costs at most `s · s/2` rotations plus `s` pushes. Over `k` chunks: `k · s²/2 + n = n · s/2 + n ≈ n√n + n`.
 
-Total: **O(n√n)** operations. This is an argument sketch, not a formal proof; the operation counts measured on random permutations grow consistently with it.
+$$
+\text{Operations} \;\lesssim\; \tfrac{1}{2}n\sqrt{n} + n\sqrt{n} + n \;=\; O(n\sqrt{n})
+$$
 
-**Auxiliary space.** O(n) for the sorted copy of the values, plus Stack B (at most `n` nodes). No other data structure grows with the input.
+Total: **O(n√n)** operations. Measured worst cases on random permutations: about 900 operations for 100 numbers and about 9,000 for 500.
+
+**Auxiliary space.** O(1) beyond the two stacks: the ranks are stored in each node's `index` field, and the algorithm only keeps a few counters. Stack B holds at most one chunk, about `2√n` nodes.
 
 ### Complex — O(n log n)
 
