@@ -12,7 +12,7 @@
 
 #include "push_swap.h"
 
-float	compute_disorder(t_stack *a)
+double	compute_disorder(t_stack *a)
 {
 	size_t	mistakes;
 	size_t	total_pairs;
@@ -34,5 +34,5 @@ float	compute_disorder(t_stack *a)
 		}
 		a = a->next;
 	}
-	return ((float)mistakes / total_pairs);
+	return ((double)mistakes / total_pairs);
 }

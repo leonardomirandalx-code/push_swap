@@ -6,13 +6,13 @@
 /*   By: tisilva <tisilva@student.42lisboa.com>     +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/27 08:17:46 by tisilva           #+#    #+#             */
-/*   Updated: 2026/11/27 08:47:19 by tisilva          ###   ########.fr       */
+/*   Updated: 2026/11/29 17:22:19 by leomiran         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
 #include "push_swap.h"
 
-static void	put_disorder(float disorder)
+static void	put_disorder(double disorder)
 {
 	size_t	whole;
 	size_t	decimal;
@@ -31,12 +31,12 @@ static void	put_disorder(float disorder)
 static char	*get_algorithm(t_algorithm algorithm)
 {
 	if (algorithm == SIMPLE)
-		return ("simple");
+		return ("Simple / O(n^2)");
 	if (algorithm == MEDIUM)
-		return ("medium");
+		return ("Medium / O(n*sqrt(n))");
 	if (algorithm == COMPLEX)
-		return ("complex");
-	return ("adaptive");
+		return ("Complex / O(n log n)");
+	return ("Adaptive");
 }
 
 static size_t	get_total_ops(t_data *data)

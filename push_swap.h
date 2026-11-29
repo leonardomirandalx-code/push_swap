@@ -70,7 +70,7 @@ typedef struct s_data
 	t_stack		*b;
 	int			algorithm;
 	t_options	options;
-	float		disorder;
+	double		disorder;
 	size_t		ops[OP_COUNT];
 }	t_data;
 
@@ -97,7 +97,7 @@ void			free_stack(t_stack **stack);
 void			free_all(t_stack **a, t_stack **b);
 int				is_sorted(t_stack *a);
 
-float			compute_disorder(t_stack *a);
+double			compute_disorder(t_stack *a);
 void			normalize(t_data *data);
 
 void			swap(t_data *data, t_stack **stk, char name);
