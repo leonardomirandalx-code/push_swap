@@ -66,6 +66,8 @@ void	small_algorithm(t_data *data)
 {
 	unsigned int	size;
 
+	if (is_sorted(data->a))
+		return ;
 	size = stacksize(data->a);
 	if (size == 2)
 		swap(data, &data->a, 'a');
