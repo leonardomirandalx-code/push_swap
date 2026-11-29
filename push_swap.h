@@ -29,6 +29,7 @@ typedef struct s_stack
 typedef enum e_algorithm
 {
 	NONE,
+	SMALL,
 	SIMPLE,
 	MEDIUM,
 	COMPLEX,

@@ -12,19 +12,21 @@
 
 #include "push_swap.h"
 
-static	void	algorithm(t_data *data)
+static void	algorithm(t_data *data)
 {
 	if (stacksize(data->a) <= 5)
 	{
-		small_algorithm(data.a);
+		data->algorithm = SMALL;
+		small_algorithm(data);
 		return ;
 	}
-	else if (!is_sorted(data->a))
+	if (!is_sorted(data->a))
 	{
 		normalize(data);
 		select_algorithm(data);
 	}
-	else if (data->options.flag == NONE || data->options.flag == ADAPTIVE)
+	else if (data->options.flag == NONE
+		|| data->options.flag == ADAPTIVE)
 		data->algorithm = SIMPLE;
 	else
 		data->algorithm = data->options.flag;
