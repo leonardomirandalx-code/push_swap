@@ -17,7 +17,7 @@ void	select_algorithm(t_data *data)
 	if (data->options.flag == ADAPTIVE
 		|| data->options.flag == NONE)
 	{
-		if (data->disorder < 0.2 || stacksize(data->a) <= 5)
+		if (data->disorder < 0.2)
 			data->algorithm = SIMPLE;
 		else if (data->disorder < 0.5)
 			data->algorithm = MEDIUM;

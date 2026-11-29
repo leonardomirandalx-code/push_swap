@@ -12,6 +12,24 @@
 
 #include "push_swap.h"
 
+static	void	algorithm(t_data *data)
+{
+	if (stacksize(data->a) <= 5)
+	{
+		small_algorithm(data.a);
+		return ;
+	}
+	else if (!is_sorted(data->a))
+	{
+		normalize(data);
+		select_algorithm(data);
+	}
+	else if (data->options.flag == NONE || data->options.flag == ADAPTIVE)
+		data->algorithm = SIMPLE;
+	else
+		data->algorithm = data->options.flag;
+}
+
 int	main(int argc, char **argv)
 {
 	t_data	data;
@@ -26,15 +44,7 @@ int	main(int argc, char **argv)
 		return (1);
 	}
 	data.disorder = compute_disorder(data.a);
-	if (!is_sorted(data.a))
-	{
-		normalize(&data);
-		select_algorithm(&data);
-	}
-	else if (data.options.flag == NONE || data.options.flag == ADAPTIVE)
-		data.algorithm = SIMPLE;
-	else
-		data.algorithm = data.options.flag;
+	algorithm(&data);
 	select_bench(&data);
 	free_all(&data.a, &data.b);
 	return (0);
