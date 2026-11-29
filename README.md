@@ -92,7 +92,25 @@ For each strategy this section states the technique used, why it suits its role,
 
 ### Simple — O(n²)
 
-> **To be completed by the team:** describe the technique, why a quadratic bound is acceptable for low-disorder inputs, and the reasoning for the O(n²) operation bound and the auxiliary space.
+**Technique: minimum extraction (selection sort on stacks).**
+
+1. Find the position of the **minimum** of Stack A.
+2. Bring it to the top by the shorter path: `ra` if it is in the upper half of A, `rra` otherwise.
+3. If A is still not sorted, `pb` it to Stack B. B therefore receives the values in ascending order, with the largest one on top.
+4. Repeat until the rest of A is already sorted. A is checked before every extraction, so the loop stops as soon as the remaining elements are in order, and no work is wasted on them.
+5. `pa` everything back. B holds the extracted values with the largest on top. Each `pa` puts a smaller value on A than the one before, so A ends up sorted with the smallest value on top.
+
+**Why it suits low disorder (`disorder < 0.2`).** When the input is almost sorted, the minimum is usually at the top of A or very close to it. It often takes zero or a few rotations to reach. The early-stop check also matters: once the remaining part of A is in order, nothing else is pushed. On such inputs the real cost is far below the quadratic worst case. The strategy also needs no preprocessing and no extra memory.
+
+**Upper-bound reasoning.** At most `n` minimums are extracted. Finding one is a scan of A, which costs time but generates no operations. Bringing it to the top takes at most `⌊size/2⌋` rotations, because the shorter direction is always chosen. Each extraction then costs one `pb`, and each element later costs one `pa`:
+
+$$
+\sum_{k=1}^{n} \frac{k}{2} + n + n \;\approx\; \frac{n^2}{4} + 2n
+$$
+
+Total: **O(n²)** operations. For comparison, the worst count we measured on random permutations of 500 numbers was about 33,000. This is why the strategy is kept for low-disorder inputs.
+
+**Auxiliary space.** O(1) beyond the two stacks: only a few counters. Stack B holds at most `n` nodes.
 
 ### Medium — O(n√n)
 
@@ -118,7 +136,31 @@ Total: **O(n√n)** operations. This is an argument sketch, not a formal proof; 
 
 ### Complex — O(n log n)
 
-> **To be completed by the team:** describe the technique, why it fits highly disordered inputs, and the reasoning for the O(n log n) operation bound and the auxiliary space.
+**Technique: LSD binary radix sort on normalised indices.**
+
+1. **Normalisation.** Before sorting, every value is replaced by its **rank** (`index`): the number of values smaller than it. The indices are therefore exactly `0 … n−1`, whatever the original values were (negative numbers, gaps, `INT_MIN`/`INT_MAX`). This gives the radix sort a compact range with no negative numbers.
+2. Compute the number of rounds: the number of bits needed to write `n − 1` (7 rounds for 100 numbers, 9 for 500).
+3. **For each bit, from the least significant to the most significant:**
+   - go through all `n` elements of A exactly once: if the current bit of the top element's index is `1`, `ra` (it stays in A); if it is `0`, `pb` (it goes to B);
+   - `pa` everything back from B.
+4. After the last round, A is sorted.
+
+**Why it works.** Each round is a *stable* partition on one bit. Values with bit `0` end up on top, values with bit `1` below them, and inside each group the relative order from the previous round is kept. After processing bits `0 … k`, the stack is sorted by the lowest `k+1` bits. After the last bit, it is fully sorted.
+
+**Why it suits high disorder (`disorder ≥ 0.5`).** Radix sort does not compare elements and does not benefit from existing order. Its cost is the same whether the input is nearly sorted or completely shuffled. That is a disadvantage for low disorder, but on highly disordered inputs it is an advantage: the number of operations is predictable and grows only as `n log n`. The quadratic and `n√n` strategies get worse quickly in that range.
+
+**Upper-bound reasoning.** With `b = ⌈log₂ n⌉` rounds:
+
+- in each round, every element costs exactly one operation (`ra` or `pb`): `n` operations;
+- every element that went to B costs one `pa`: at most `n` operations.
+
+$$
+\text{Operations} \le b \cdot 2n = 2n\lceil \log_2 n \rceil
+$$
+
+Total: **O(n log n)** operations. The bound is exact, not an estimate: no round can do more than `2n` operations. Measured worst cases: about 1,084 operations for 100 numbers and about 6,784 for 500.
+
+**Auxiliary space.** O(1) beyond the two stacks. The ranks are stored in the `index` field each node already has, and normalisation uses no temporary array. Stack B holds at most `n` nodes.
 
 ### Adaptive
 
