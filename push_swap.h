@@ -75,7 +75,7 @@ typedef struct s_data
 }	t_data;
 
 char			**split(char const *s);
-void			free_words(char **words, int count);
+void			free_tokens(char **words, int count);
 int				count_words(char const *s);
 
 int				a_to_i(const char *str, int *number);
@@ -86,10 +86,7 @@ int				ft_strcmp(char *s1, char *s2);
 int				is_number(char *str);
 int				is_flag(char *str);
 int				is_dup(t_stack *stack);
-int				parse_args(int argc, char **argv, t_options *options,
-					t_stack **stack_a);
-int				validation(char **tokens, t_options *op,
-					t_stack **stack_a);
+int				parse_args(int argc, char **argv, t_data *data);
 
 unsigned int	stacksize(t_stack *stk);
 t_stack			*find_bottom(t_stack *stk);
@@ -101,6 +98,8 @@ void			free_all(t_stack **a, t_stack **b);
 int				is_sorted(t_stack *a);
 
 float			compute_disorder(t_stack *a);
+void			normalize(t_data *data);
+
 void			swap(t_data *data, t_stack **stk, char name);
 void			ss(t_data *data);
 void			rotate(t_data *data, t_stack **stk, char name);
@@ -109,12 +108,11 @@ void			reverse_rotate(t_data *data, t_stack **stk, char name);
 void			rrr(t_data *data);
 void			push(t_data *data, t_stack **src, t_stack **dest, char name);
 
-void			normalize(t_data *data);
 void			select_algorithm(t_data *data);
+void			select_bench(t_data *data);
 void			print_bench(t_data *data);
 void			putnbr(size_t n);
 void			putstr(char *str);
-void			select_bench(t_data *data);
 
 void			simple_algorithm(t_data *data);
 void			medium_algorithm(t_data *data);

@@ -12,11 +12,11 @@
 
 #include "push_swap.h"
 
-static unsigned int find_min(t_stack *a)
+static unsigned int	find_min(t_stack *a)
 {
-	int min;
-	unsigned int pos_min;
-	unsigned int position;
+	int				min;
+	unsigned int	pos_min;
+	unsigned int	position;
 
 	min = a->value;
 	pos_min = 0;
@@ -34,7 +34,7 @@ static unsigned int find_min(t_stack *a)
 	return (pos_min);
 }
 
-void simple_algorithm(t_data *data)
+void	simple_algorithm(t_data *data)
 {
 	unsigned int	pos_min;
 	unsigned int	size;

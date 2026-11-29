@@ -19,7 +19,7 @@ int	main(int argc, char **argv)
 	data = (t_data){0};
 	if (argc < 2)
 		return (0);
-	if (parse_args(argc, argv, &data.options, &data.a))
+	if (parse_args(argc, argv, &data))
 	{
 		free_stack(&data.a);
 		write(2, "Error\n", 6);

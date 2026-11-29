@@ -12,7 +12,7 @@
 
 #include "push_swap.h"
 
-static int	is_space(char c)
+static	int	is_space(char c)
 {
 	return (c == ' ' || (c >= '\t' && c <= '\r'));
 }
@@ -59,7 +59,7 @@ int	count_words(char const *s)
 	return (count);
 }
 
-static int	fill_words(char **words, char const *s)
+static	int	fill_words(char **words, char const *s)
 {
 	int	i;
 	int	start;
@@ -78,7 +78,7 @@ static int	fill_words(char **words, char const *s)
 		{
 			words[j] = ft_substr(s, start, i - start);
 			if (!words[j])
-				return (free_words(words, j), 0);
+				return (free_tokens(words, j), 0);
 			j++;
 		}
 	}

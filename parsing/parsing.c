@@ -12,7 +12,7 @@
 
 #include "push_swap.h"
 
-static int	check_stack(char *token, t_stack **stack_a)
+static	int	check_stack(char *token, t_stack **stack_a)
 {
 	int		number;
 	t_stack	*new;
@@ -26,7 +26,7 @@ static int	check_stack(char *token, t_stack **stack_a)
 	return (0);
 }
 
-static int	check_flags(char *token, t_options *op)
+static	int	check_flags(char *token, t_options *op)
 {
 	t_algorithm	method;
 
@@ -46,7 +46,7 @@ static int	check_flags(char *token, t_options *op)
 	return (0);
 }
 
-int	validation(char **tokens, t_options *op, t_stack **stack_a)
+static int	validation(char **tokens, t_data *data)
 {
 	int	i;
 
@@ -55,18 +55,17 @@ int	validation(char **tokens, t_options *op, t_stack **stack_a)
 	{
 		if (is_number(tokens[i]))
 		{
-			if (check_stack(tokens[i], stack_a))
+			if (check_stack(tokens[i], &data->a))
 				return (1);
 		}
-		else if (check_flags(tokens[i], op))
+		else if (check_flags(tokens[i], &data->options))
 			return (1);
 		i++;
 	}
 	return (INVALID);
 }
 
-int	parse_args(int argc, char **argv, t_options *options,
-		t_stack **stack_a)
+int	parse_args(int argc, char **argv, t_data *data)
 {
 	char	**splits;
 	int		i;
@@ -79,10 +78,10 @@ int	parse_args(int argc, char **argv, t_options *options,
 		if (!splits)
 			return (1);
 		count = count_words(argv[i]);
-		if (count == 0 || validation(splits, options, stack_a))
-			return (free_words(splits, count), 1);
-		free_words(splits, count);
+		if (!count || validation(splits, data))
+			return (free_tokens(splits, count), 1);
+		free_tokens(splits, count);
 		i++;
 	}
-	return (!*stack_a || is_dup(*stack_a));
+	return (!data->a || is_dup(data->a));
 }
