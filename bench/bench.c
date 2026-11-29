@@ -6,7 +6,7 @@
 /*   By: tisilva <tisilva@student.42lisboa.com>     +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/11/27 08:17:46 by tisilva           #+#    #+#             */
-/*   Updated: 2026/11/29 17:22:19 by leomiran         ###   ########.fr       */
+/*   Updated: 2026/11/29 18:50:08 by tisilva          ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -28,15 +28,20 @@ static void	put_disorder(double disorder)
 	write(2, "%", 1);
 }
 
-static char	*get_algorithm(t_algorithm algorithm)
+static char	*get_algorithm(t_data *data)
 {
-	if (algorithm == SIMPLE)
-		return ("Simple / O(n^2)");
-	if (algorithm == MEDIUM)
-		return ("Medium / O(n*sqrt(n))");
-	if (algorithm == COMPLEX)
-		return ("Complex / O(n log n)");
-	return ("Adaptive");
+	if (data->options.flag == SIMPLE)
+		return ("simple - O(n²)");
+	else if (data->options.flag == MEDIUM)
+		return ("medium - O(n√n)");
+	else if (data->options.flag == COMPLEX)
+		return ("complex - O(n log n)");
+	else if (data->disorder < 0.2)
+		return ("adaptive - O(n²)");
+	else if (data->disorder < 0.5)
+		return ("adaptive - O(n√n)");
+	else
+		return ("adaptive - O(n log n)");
 }
 
 static size_t	get_total_ops(t_data *data)
@@ -71,7 +76,7 @@ void	print_bench(t_data *data)
 	put_disorder(data->disorder);
 	write(2, "\n", 1);
 	putstr("[bench] strategy: ");
-	putstr(get_algorithm(data->algorithm));
+	putstr(get_algorithm(data));
 	write(2, "\n", 1);
 	putstr("[bench] total_ops: ");
 	putnbr(get_total_ops(data));
