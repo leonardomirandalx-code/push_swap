@@ -1,4 +1,3 @@
-
 #!/bin/bash
 
 set -u
@@ -25,7 +24,7 @@ BENCH_AVAILABLE=0
 BONUS_AVAILABLE=0
 NORM_AVAILABLE=0
 NORM_STATUS="SKIP"
-SKIP_VG=0
+SKIP_VG=1
 PS_STATUS=0
 PS_BENCH=0
 FD_ERROR=""
@@ -41,7 +40,13 @@ VALGRIND_STATUS="PENDING"
 SUPPORTED_ALGOS=()
 
 TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/push_swap_tests.XXXXXX") || exit 1
-trap 'rm -rf "$TMP_DIR"' EXIT
+
+cleanup()
+{
+	rm -rf "$TMP_DIR"
+}
+
+trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -52,21 +57,39 @@ PS_ERR="$TMP_DIR/ps_err"
 VG_LOG_DIR="$TMP_DIR/valgrind"
 VG_ERROR_LOG="$TMP_DIR/valgrind_errors"
 FAILED_TESTS="$TMP_DIR/failed_tests"
+FAILED_DETAILS="$TMP_DIR/failed_details"
+NORM_LOG="$TMP_DIR/norm.log"
 
 mkdir -p "$VG_LOG_DIR"
 : > "$VG_ERROR_LOG"
 : > "$FAILED_TESTS"
+: > "$FAILED_DETAILS"
+: > "$NORM_LOG"
 
 section()
 {
+	local title="$1"
+	local status="${2:-}"
+
 	printf "\n${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n"
-	printf "  %s\n" "$1"
+
+	if [ -n "$status" ]; then
+		printf "  %-27s %s\n" "$title" "$status"
+	else
+		printf "  %s\n" "$title"
+	fi
+
 	printf "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}\n"
 }
 
 subsection()
 {
 	printf "\n${YELLOW}%s${RESET}\n" "$1"
+}
+
+uppercase()
+{
+	printf '%s' "$1" | tr '[:lower:]' '[:upper:]'
 }
 
 pass()
@@ -90,7 +113,11 @@ skip()
 
 timestamp()
 {
-	date +%s%N
+	if command -v perl >/dev/null 2>&1; then
+		perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000'
+	else
+		printf '%s000\n' "$(date +%s)"
+	fi
 }
 
 operation_count()
@@ -106,10 +133,31 @@ show_sequence()
 	read -r -a values <<< "$numbers"
 
 	if [ "${#values[@]}" -lt 10 ]; then
-		printf "    INPUT: %s\n" "$numbers"
+		printf "    INPUT  : %s\n" "$numbers"
 	else
-		printf "    INPUT: [HIDDEN — %d NUMBERS]\n" "${#values[@]}"
+		printf "    INPUT  : [HIDDEN — %d NUMBERS]\n" "${#values[@]}"
 	fi
+}
+
+record_failure_detail()
+{
+	local label="$1"
+	local numbers="$2"
+	local reason="$3"
+	local status="$4"
+	local -a values
+	local input
+
+	read -r -a values <<< "$numbers"
+
+	if [ "${#values[@]}" -lt 10 ]; then
+		input="$numbers"
+	else
+		input="[HIDDEN — ${#values[@]} NUMBERS]"
+	fi
+
+	printf "%s|%s|%s|%s\n" \
+		"$label" "$input" "$reason" "$status" >> "$FAILED_DETAILS"
 }
 
 write_checker()
@@ -160,7 +208,7 @@ static int	pop_front(t_stack *s)
 
 static void	swap_stack(t_stack *s)
 {
-	int	tmp;
+	int		tmp;
 	size_t	next;
 
 	if (s->len < 2)
@@ -503,14 +551,19 @@ internal_checker()
 test_valid()
 {
 	local label="$1"
+	local numbers
 
 	shift
+	numbers="$*"
 	run_ps "$label" "$@"
 
 	if ! validate_success 0; then
 		fail "$label — $FD_ERROR"
+		record_failure_detail "$label" "$numbers" "$FD_ERROR" "$PS_STATUS"
 	elif ! internal_checker "$@"; then
 		fail "$label — INCORRECT FINAL STACK"
+		record_failure_detail "$label" "$numbers" \
+			"INCORRECT FINAL STACK" "$PS_STATUS"
 	else
 		pass "$label"
 	fi
@@ -519,14 +572,17 @@ test_valid()
 test_invalid()
 {
 	local label="$1"
+	local numbers
 
 	shift
+	numbers="$*"
 	run_ps "$label" "$@"
 
 	if validate_invalid; then
 		pass "$label"
 	else
 		fail "$label — $FD_ERROR"
+		record_failure_detail "$label" "$numbers" "$FD_ERROR" "$PS_STATUS"
 	fi
 }
 
@@ -538,6 +594,7 @@ test_no_arguments()
 		pass "NO ARGUMENTS"
 	else
 		fail "NO ARGUMENTS — $FD_ERROR"
+		record_failure_detail "NO ARGUMENTS" "" "$FD_ERROR" "$PS_STATUS"
 	fi
 }
 
@@ -547,6 +604,8 @@ detect_features()
 	local label
 
 	section "0. FEATURE DETECTION"
+
+	SKIP_VG=1
 
 	for flag in "${ALL_FLAGS[@]}"
 	do
@@ -575,13 +634,21 @@ detect_features()
 	else
 		printf "  ${YELLOW}[SKIP]${RESET} ./checker NOT FOUND\n"
 	fi
+
+	SKIP_VG=0
 }
 
 run_basic_tests()
 {
 	local before="$ERRORS"
+	local vg_status
 
-	section "1. BASIC FUNCTIONAL TESTS"
+	vg_status="[VG: DISABLED]"
+	if [ "$VG_AVAILABLE" -eq 1 ]; then
+		vg_status="[VG: ENABLED]"
+	fi
+
+	section "1. BASIC FUNCTIONAL TESTS" "$vg_status"
 
 	test_valid "ALREADY SORTED" 1 2 3 4 5
 	test_valid "REVERSE ORDER" 5 4 3 2 1
@@ -603,8 +670,14 @@ run_parsing_tests()
 {
 	local before="$ERRORS"
 	local flag
+	local vg_status
 
-	section "2. PARSING TESTS"
+	vg_status="[VG: DISABLED]"
+	if [ "$VG_AVAILABLE" -eq 1 ]; then
+		vg_status="[VG: ENABLED]"
+	fi
+
+	section "2. PARSING TESTS" "$vg_status"
 
 	subsection "INVALID CHARACTERS"
 
@@ -712,6 +785,11 @@ generate_cases()
 	local sample
 	local file
 
+	if ! command -v shuf >/dev/null 2>&1; then
+		printf "  ${RED}[FAIL]${RESET} SHUF NOT AVAILABLE\n"
+		return 1
+	fi
+
 	for size in 10 100 500 1000 2000 5000
 	do
 		file="$TMP_DIR/cases_$size"
@@ -749,13 +827,16 @@ run_random_functional()
 	local total_time
 	local average_ops
 	local average_time
+	local label
+	local reason
 	local -a args
 
-	subsection "RANDOM FUNCTIONAL — $mode"
-
+	subsection "RANDOM FUNCTIONAL — $(uppercase "$mode")"
 	printf "  Samples per size: %d\n" "$RANDOM_RUNS"
-	printf "  %-8s | %-10s | %-10s | %-10s | %-10s | %-10s\n" \
-		"SIZE" "PASSED/TOTAL" "FAILED" "AVG OPS" "WORST" "AVG TIME"
+	printf "  %-8s | %-10s | %-10s | %-10s | %-10s | %-10s | %s\n" \
+		"SIZE" "PASSED/TOTAL" "FAILED" "AVG OPS" "WORST" "AVG TIME" "EFFICIENCY"
+
+	SKIP_VG=1
 
 	for size in "${FUNCTIONAL_SIZES[@]}"
 	do
@@ -776,6 +857,8 @@ run_random_functional()
 			elapsed=$((end - start))
 			total_time=$((total_time + elapsed))
 
+			reason=""
+
 			if validate_success 0; then
 				if internal_checker "${args[@]}"; then
 					operations=$(operation_count)
@@ -786,19 +869,17 @@ run_random_functional()
 						worst_ops=$operations
 					fi
 				else
-					FD_ERROR="INCORRECT FINAL STACK OR INVALID OPERATIONS"
-					failed=$((failed + 1))
-					printf "  ${RED}[FAIL] SAMPLE %d — %s / %s${RESET}\n" \
-						"$sample" "$mode" "$size"
-					printf "    REASON: %s\n" "$FD_ERROR"
-					show_sequence "$numbers"
+					reason="INCORRECT FINAL STACK OR INVALID OPERATIONS"
 				fi
 			else
+				reason="$FD_ERROR"
+			fi
+
+			if [ -n "$reason" ]; then
 				failed=$((failed + 1))
-				printf "  ${RED}[FAIL] SAMPLE %d — %s / %s${RESET}\n" \
-					"$sample" "$mode" "$size"
-				printf "    REASON: %s\n" "$FD_ERROR"
-				show_sequence "$numbers"
+				record_failure_detail \
+					"RANDOM / $mode / $size / $sample" \
+					"$numbers" "$reason" "$PS_STATUS"
 			fi
 		done
 
@@ -809,16 +890,23 @@ run_random_functional()
 			average_ops=$((total_ops / passed))
 		fi
 
-		average_time=$(awk -v ns="$total_time" -v n="$RANDOM_RUNS" \
-			'BEGIN { printf "%.4f", ns / n / 1000000000 }')
+		average_time=$(awk -v ms="$total_time" -v n="$RANDOM_RUNS" \
+			'BEGIN { printf "%.4f", ms / n / 1000 }')
 
-		printf "  %-8s | %4d / %-5d | %-10d | %-10d | %-10d | %-10s\n" \
+		label=$(efficiency_label "$mode" "$size" "$average_ops")
+
+		printf "  %-8s | %4d / %-5d | %-10d | %-10d | %-10d | %-10s | " \
 			"$size" "$passed" "$RANDOM_RUNS" "$failed" \
 			"$average_ops" "$worst_ops" "$average_time"
+
+		print_efficiency "$label"
+		printf "\n"
 
 		TOTAL=$((TOTAL + RANDOM_RUNS))
 		ERRORS=$((ERRORS + failed))
 	done
+
+	SKIP_VG=0
 }
 
 run_all_random_functional()
@@ -827,7 +915,7 @@ run_all_random_functional()
 	local found=0
 	local before="$ERRORS"
 
-	section "3. RANDOM FUNCTIONAL TESTS"
+	section "5. RANDOM FUNCTIONAL TESTS" "[VG: DISABLED]"
 
 	for mode in "${ALGORITHMS[@]}"
 	do
@@ -911,49 +999,111 @@ progress_bar()
 	local maximum="$2"
 	local filled
 	local empty
+	local i
 
 	filled=$((current * 12 / maximum))
 	empty=$((12 - filled))
 
 	printf "\r    ["
-	printf "%0.s█" $(seq 1 "$filled" 2>/dev/null)
-	printf "%0.s░" $(seq 1 "$empty" 2>/dev/null)
+
+	i=0
+	while [ "$i" -lt "$filled" ]
+	do
+		printf "█"
+		i=$((i + 1))
+	done
+
+	i=0
+	while [ "$i" -lt "$empty" ]
+	do
+		printf "░"
+		i=$((i + 1))
+	done
+
 	printf "] %3d%%  %d/%d" \
 		"$((current * 100 / maximum))" "$current" "$maximum"
 }
 
+efficiency_limit()
+{
+	local mode="$1"
+	local size="$2"
+	local tier="$3"
+	local base
+	local exponent
+	local factor
+
+	case "$tier" in
+		EXCELLENT) base=5500 ;;
+		GOOD) base=8000 ;;
+		AVERAGE) base=12000 ;;
+		*) printf 0; return ;;
+	esac
+
+	case "$mode" in
+		--simple)
+			exponent=2
+			;;
+		--medium)
+			exponent=1.5
+			;;
+		--complex)
+			exponent="nlogn"
+			;;
+		*)
+			printf 0
+			return
+			;;
+	esac
+
+	factor=$(awk -v n="$size" -v p="$exponent" '
+		BEGIN {
+			if (p == "nlogn")
+				printf "%.12f", n * log(n) / (500 * log(500));
+			else
+				printf "%.12f", (n / 500) ^ p;
+		}')
+
+	awk -v base="$base" -v factor="$factor" \
+		'BEGIN { printf "%.0f", base * factor }'
+}
+
 efficiency_label()
 {
-	local size="$1"
-	local average="$2"
+	local mode="$1"
+	local size="$2"
+	local average="$3"
+	local excellent
+	local good
+	local average_limit
 
 	case "$size" in
 		100)
-			if [ "$average" -lt 700 ]; then
-				printf "EXCELLENT"
-			elif [ "$average" -lt 1500 ]; then
-				printf "GOOD"
-			elif [ "$average" -lt 2000 ]; then
-				printf "AVERAGE"
-			else
-				printf "POOR"
-			fi
+			excellent=700
+			good=1500
+			average_limit=2000
 			;;
 		500)
-			if [ "$average" -lt 5500 ]; then
-				printf "EXCELLENT"
-			elif [ "$average" -lt 8000 ]; then
-				printf "GOOD"
-			elif [ "$average" -lt 12000 ]; then
-				printf "AVERAGE"
-			else
-				printf "POOR"
-			fi
+			excellent=5500
+			good=8000
+			average_limit=12000
 			;;
 		*)
-			printf "PENDING"
+			excellent=$(efficiency_limit "$mode" "$size" EXCELLENT)
+			good=$(efficiency_limit "$mode" "$size" GOOD)
+			average_limit=$(efficiency_limit "$mode" "$size" AVERAGE)
 			;;
 	esac
+
+	if [ "$average" -lt "$excellent" ]; then
+		printf "EXCELLENT"
+	elif [ "$average" -lt "$good" ]; then
+		printf "GOOD"
+	elif [ "$average" -lt "$average_limit" ]; then
+		printf "AVERAGE"
+	else
+		printf "POOR"
+	fi
 }
 
 print_efficiency()
@@ -983,6 +1133,7 @@ run_performance_algorithm()
 {
 	local mode="$1"
 	local name="${mode#--}"
+	local display_name
 	local size
 	local samples
 	local sample
@@ -1001,12 +1152,17 @@ run_performance_algorithm()
 	local bench
 	local result
 	local label
+	local reason
 	local -a args
 
+	display_name=$(uppercase "$name")
 	bench=0
+
 	if [ "$BENCH_AVAILABLE" -eq 1 ]; then
 		bench=1
 	fi
+
+	SKIP_VG=1
 
 	for size in "${PERFORMANCE_SIZES[@]}"
 	do
@@ -1019,7 +1175,7 @@ run_performance_algorithm()
 		total_time=0
 
 		printf "\n  %s — %s NUMBERS — %s SAMPLES\n" \
-			"${name^^}" "$size" "$samples"
+			"$display_name" "$size" "$samples"
 		printf "    [░░░░░░░░░░░░]   0%%  0/%s" "$samples"
 
 		while [ "$sample" -lt "$samples" ]
@@ -1029,7 +1185,6 @@ run_performance_algorithm()
 			read -r -a args <<< "$numbers"
 
 			start=$(timestamp)
-			SKIP_VG=1
 
 			if [ "$bench" -eq 1 ]; then
 				run_ps "PERFORMANCE / $mode / $size / $sample" \
@@ -1043,6 +1198,8 @@ run_performance_algorithm()
 			elapsed=$((end - start))
 			total_time=$((total_time + elapsed))
 
+			reason=""
+
 			if validate_success "$bench"; then
 				if internal_checker "${args[@]}"; then
 					operations=$(operation_count)
@@ -1053,21 +1210,17 @@ run_performance_algorithm()
 						worst_ops=$operations
 					fi
 				else
-					FD_ERROR="INCORRECT FINAL STACK OR INVALID OPERATIONS"
-					failed=$((failed + 1))
-					printf "\n    ${RED}[FAIL] %s${RESET}\n" "$FD_ERROR"
-					show_sequence "$numbers"
+					reason="INCORRECT FINAL STACK OR INVALID OPERATIONS"
 				fi
 			else
-				failed=$((failed + 1))
-				printf "\n    ${RED}[FAIL] %s${RESET}\n" "$FD_ERROR"
-				show_sequence "$numbers"
+				reason="$FD_ERROR"
 			fi
 
-			if [ "$failed" -gt 0 ]; then
-				printf "PERFORMANCE / %s / %s / %s: %s\n" \
-					"$mode" "$size" "$sample" "$FD_ERROR" \
-					>> "$FAILED_TESTS"
+			if [ -n "$reason" ]; then
+				failed=$((failed + 1))
+				record_failure_detail \
+					"PERFORMANCE / $mode / $size / $sample" \
+					"$numbers" "$reason" "$PS_STATUS"
 			fi
 
 			progress_bar "$sample" "$samples"
@@ -1083,8 +1236,8 @@ run_performance_algorithm()
 			average_ops=$((total_ops / successful))
 		fi
 
-		average_time=$(awk -v ns="$total_time" -v n="$samples" \
-			'BEGIN { printf "%.4f", ns / n / 1000000000 }')
+		average_time=$(awk -v ms="$total_time" -v n="$samples" \
+			'BEGIN { printf "%.4f", ms / n / 1000 }')
 
 		result="$TMP_DIR/result_${name}_${size}"
 
@@ -1092,9 +1245,9 @@ run_performance_algorithm()
 			"$average_ops" "$worst_ops" "$average_time" \
 			"$successful" "$failed" > "$result"
 
-		label=$(efficiency_label "$size" "$average_ops")
+		label=$(efficiency_label "$mode" "$size" "$average_ops")
 
-		printf "    AVG OPS: %s | WORST: %s | AVG TIME: %ss | " \
+		printf "    AVG OPS: %-8s | WORST: %-8s | AVG TIME: %ss | " \
 			"$average_ops" "$worst_ops" "$average_time"
 		printf "PASS: %s/%s | " "$successful" "$samples"
 		print_efficiency "$label"
@@ -1102,6 +1255,8 @@ run_performance_algorithm()
 
 		ERRORS=$((ERRORS + failed))
 	done
+
+	SKIP_VG=0
 }
 
 show_performance_configuration()
@@ -1109,31 +1264,48 @@ show_performance_configuration()
 	local mode
 	local total
 	local all_total
+	local samples_100
+	local samples_500
+	local samples_1000
+	local samples_2000
+	local samples_5000
 
-	section "4. PERFORMANCE — NO VALGRIND"
+	section "6. PERFORMANCE" "[VG: DISABLED]"
 
-	printf "  Sizes: 100 / 500 / 1000 / 2000 / 5000\n"
-	printf "  Valgrind: ${YELLOW}[DISABLED]${RESET}\n\n"
-
+	printf "  SIZES      : 100 / 500 / 1000 / 2000 / 5000\n"
 	all_total=$(total_performance_runs)
+	printf "  TOTAL RUNS : %d\n\n" "$all_total"
+
+	printf "  %-10s %6s %6s %6s %6s %6s %6s\n" \
+		"ALGORITHM" "RUNS" "100" "500" "1000" "2000" "5000"
+	printf "  ---------------------------------------------------------\n"
 
 	for mode in "${ALGORITHMS[@]}"
 	do
 		if [[ " ${SUPPORTED_ALGOS[*]} " == *" $mode "* ]]; then
 			total=$(performance_total "$mode")
-			printf "  %-10s %3d RUNS  " "${mode#--}" "$total"
-			printf "%s / %s / %s / %s / %s\n" \
-				"$(performance_samples "$mode" 100)" \
-				"$(performance_samples "$mode" 500)" \
-				"$(performance_samples "$mode" 1000)" \
-				"$(performance_samples "$mode" 2000)" \
-				"$(performance_samples "$mode" 5000)"
+			samples_100=$(performance_samples "$mode" 100)
+			samples_500=$(performance_samples "$mode" 500)
+			samples_1000=$(performance_samples "$mode" 1000)
+			samples_2000=$(performance_samples "$mode" 2000)
+			samples_5000=$(performance_samples "$mode" 5000)
+
+			if [ "$mode" = "--simple" ]; then
+				printf "  %-10s %6d %6s %6s %6s %6s %6s\n" \
+					"SIMPLE" "$total" "20" "15" "X5" "X3" "2"
+			else
+				printf "  %-10s %6d %6d %6d %6d %6d %6d\n" \
+					"$(uppercase "${mode#--}")" "$total" \
+					"$samples_100" "$samples_500" "$samples_1000" \
+					"$samples_2000" "$samples_5000"
+			fi
 		else
-			printf "  %-10s [SKIP]\n" "${mode#--}"
+			printf "  %-10s %6s\n" \
+				"$(uppercase "${mode#--}")" "[SKIP]"
 		fi
 	done
 
-	printf "\n  Total planned runs: %s\n" "$all_total"
+	printf "  ---------------------------------------------------------\n"
 }
 
 show_performance_table()
@@ -1147,11 +1319,15 @@ show_performance_table()
 	local successful
 	local failed
 	local label
+	local display_name
+	local samples
 
-	section "5. PERFORMANCE RESULTS"
+	section "7. PERFORMANCE RESULTS"
 
-	printf "  %-10s | %-6s | %-10s | %-10s | %-10s | %-8s | %s\n" \
-		"ALGORITHM" "SIZE" "AVG OPS" "WORST" "AVG TIME" "PASSED" "EFFICIENCY"
+	printf "  %-10s | %6s | %10s | %10s | %10s | %7s | %s\n" \
+		"ALGORITHM" "SIZE" "AVG OPS" "WORST OPS" "AVG TIME" \
+		"PASSED" "EFFICIENCY"
+	printf "  --------------------------------------------------------------------------------\n"
 
 	for mode in "${ALGORITHMS[@]}"
 	do
@@ -1160,22 +1336,25 @@ show_performance_table()
 		fi
 
 		name="${mode#--}"
+		display_name=$(uppercase "$name")
 
 		for size in "${PERFORMANCE_SIZES[@]}"
 		do
 			IFS='|' read -r average worst time successful failed \
 				< "$TMP_DIR/result_${name}_${size}"
 
-			label=$(efficiency_label "$size" "$average")
+			samples=$(performance_samples "$mode" "$size")
+			label=$(efficiency_label "$mode" "$size" "$average")
 
-			printf "  %-10s | %-6s | %-10s | %-10s | %-10s | %s/%-6s | " \
-				"${name^^}" "$size" "$average" "$worst" \
-				"$time" "$successful" \
-				"$(performance_samples "$mode" "$size")"
+			printf "  %-10s | %6d | %10d | %10d | %9ss | %3d/%-3d | " \
+				"$display_name" "$size" "$average" "$worst" \
+				"$time" "$successful" "$samples"
 
 			print_efficiency "$label"
 			printf "\n"
 		done
+
+		printf "  --------------------------------------------------------------------------------\n"
 	done
 }
 
@@ -1183,23 +1362,30 @@ check_complexity()
 {
 	local mode="$1"
 	local name="${mode#--}"
+	local display_name
 	local lower
 	local upper
+	local expected
 	local avg_small
 	local avg_large
 	local exponent
 	local result
 
+	display_name=$(uppercase "$name")
+
 	case "$mode" in
 		--simple)
+			expected="O(n²)"
 			lower=1.70
 			upper=2.30
 			;;
 		--medium)
+			expected="O(n√n)"
 			lower=1.25
 			upper=1.75
 			;;
 		--complex)
+			expected="O(n log n)"
 			lower=0.85
 			upper=1.35
 			;;
@@ -1214,7 +1400,9 @@ check_complexity()
 		< "$TMP_DIR/result_${name}_5000"
 
 	if [ "$avg_small" -le 0 ] || [ "$avg_large" -le 0 ]; then
-		printf "  %-10s [PENDING] — INSUFFICIENT DATA\n" "${name^^}"
+		printf "  %-10s | %-12s | %-13s | %-8s | " \
+			"$display_name" "$expected" "$lower–$upper" "-"
+		printf "${YELLOW}[PENDING]${RESET}\n"
 		return
 	fi
 
@@ -1227,16 +1415,17 @@ check_complexity()
 			else print "FAIL";
 		}')
 
+	printf "  %-10s | %-12s | %-13s | %-8s | " \
+		"$display_name" "$expected" "$lower–$upper" "$exponent"
+
 	if [ "$result" = "PASS" ]; then
-		printf "  ${GREEN}%-10s [PASS]${RESET} — exponent %s (expected %s–%s)\n" \
-			"${name^^}" "$exponent" "$lower" "$upper"
+		printf "${GREEN}[PASS]${RESET}\n"
 	else
-		printf "  ${RED}%-10s [FAIL]${RESET} — exponent %s (expected %s–%s)\n" \
-			"${name^^}" "$exponent" "$lower" "$upper"
+		printf "${RED}[FAIL]${RESET}\n"
 		ERRORS=$((ERRORS + 1))
 		TOTAL=$((TOTAL + 1))
-		printf "COMPLEXITY / %s: exponent %s\n" "$mode" "$exponent" \
-			>> "$FAILED_TESTS"
+		record_failure_detail "COMPLEXITY / $mode" "" \
+			"EXPECTED EXPONENT $lower–$upper / RECEIVED $exponent" "N/A"
 	fi
 }
 
@@ -1248,9 +1437,14 @@ run_performance()
 
 	show_performance_configuration
 
+	SKIP_VG=1
+
 	if ! generate_cases; then
 		fail "PERFORMANCE CASE GENERATION"
+		record_failure_detail "PERFORMANCE CASE GENERATION" "" \
+			"SHUF NOT AVAILABLE OR CASE GENERATION FAILED" "N/A"
 		PERFORMANCE_STATUS="FAIL"
+		SKIP_VG=0
 		return
 	fi
 
@@ -1265,7 +1459,11 @@ run_performance()
 
 	show_performance_table
 
-	section "6. EMPIRICAL COMPLEXITY"
+	section "8. EMPIRICAL COMPLEXITY"
+
+	printf "  %-10s | %-12s | %-13s | %-8s | %s\n" \
+		"ALGORITHM" "EXPECTED" "ACCEPTED RANGE" "MEASURED" "STATUS"
+	printf "  -----------------------------------------------------------------\n"
 
 	complexity_before="$ERRORS"
 
@@ -1275,6 +1473,9 @@ run_performance()
 			check_complexity "$mode"
 		fi
 	done
+
+	printf "  -----------------------------------------------------------------\n"
+	printf "  SAMPLE SIZES: 100 → 5000\n"
 
 	if [ "$ERRORS" -eq "$complexity_before" ]; then
 		COMPLEXITY_STATUS="PASS"
@@ -1291,12 +1492,50 @@ run_performance()
 	SKIP_VG=0
 }
 
+test_bonus_case()
+{
+	local label="$1"
+	local expected
+	local actual
+	local status
+	local numbers="$2"
+
+	shift 2
+
+	: > "$TMP_DIR/bonus_operations"
+
+	if [ "$label" = "BONUS SA" ]; then
+		printf 'sa\n' > "$TMP_DIR/bonus_operations"
+	fi
+
+	cp "$TMP_DIR/bonus_operations" "$PS_OUT"
+
+	if internal_checker "$@"; then
+		expected="OK"
+	else
+		expected="KO"
+	fi
+
+	./checker "$@" < "$TMP_DIR/bonus_operations" \
+		> "$TMP_DIR/checker_out" 2> "$TMP_DIR/checker_err"
+	status=$?
+	actual=$(cat "$TMP_DIR/checker_out")
+
+	if [ "$status" -eq 0 ] && [ "$actual" = "$expected" ] \
+		&& [ ! -s "$TMP_DIR/checker_err" ]; then
+		pass "$label — INTERNAL CHECKER MATCH"
+	else
+		fail "$label — CHECKER MISMATCH"
+		record_failure_detail "$label" "$numbers" \
+			"EXPECTED $expected / RECEIVED $actual" "$status"
+	fi
+}
+
 test_bonus_checker()
 {
-	local output
-	local status
+	local before="$ERRORS"
 
-	section "7. BONUS CHECKER"
+	section "9. BONUS CHECKER"
 
 	if [ "$BONUS_AVAILABLE" -eq 0 ]; then
 		skip "./CHECKER NOT FOUND"
@@ -1304,42 +1543,9 @@ test_bonus_checker()
 		return
 	fi
 
-	local before="$ERRORS"
-
-	printf '' | ./checker 1 2 3 > "$TMP_DIR/checker_out" \
-		2> "$TMP_DIR/checker_err"
-	status=$?
-	output=$(cat "$TMP_DIR/checker_out")
-
-	if [ "$status" -eq 0 ] && [ "$output" = "OK" ] \
-		&& [ ! -s "$TMP_DIR/checker_err" ]; then
-		pass "BONUS ALREADY SORTED"
-	else
-		fail "BONUS ALREADY SORTED"
-	fi
-
-	printf 'sa\n' | ./checker 2 1 > "$TMP_DIR/checker_out" \
-		2> "$TMP_DIR/checker_err"
-	status=$?
-	output=$(cat "$TMP_DIR/checker_out")
-
-	if [ "$status" -eq 0 ] && [ "$output" = "OK" ] \
-		&& [ ! -s "$TMP_DIR/checker_err" ]; then
-		pass "BONUS SA"
-	else
-		fail "BONUS SA"
-	fi
-
-	printf '' | ./checker 2 1 > "$TMP_DIR/checker_out" \
-		2> "$TMP_DIR/checker_err"
-	status=$?
-	output=$(cat "$TMP_DIR/checker_out")
-
-	if [ "$status" -eq 0 ] && [ "$output" = "KO" ]; then
-		pass "BONUS UNSORTED"
-	else
-		fail "BONUS UNSORTED"
-	fi
+	test_bonus_case "BONUS ALREADY SORTED" "1 2 3" 1 2 3
+	test_bonus_case "BONUS SA" "2 1" 2 1
+	test_bonus_case "BONUS UNSORTED" "2 1" 2 1
 
 	if [ "$ERRORS" -eq "$before" ]; then
 		BONUS_STATUS="PASS"
@@ -1350,9 +1556,13 @@ test_bonus_checker()
 
 run_norminette()
 {
-	local status
+	local file
+	local files
+	local checked=0
+	local errors=0
+	local status=0
 
-	section "8. NORMINETTE"
+	section "3. NORMINETTE"
 
 	if [ "$NORM_AVAILABLE" -eq 0 ]; then
 		skip "NORMINETTE NOT INSTALLED"
@@ -1369,25 +1579,46 @@ run_norminette()
 		return
 	fi
 
-	xargs norminette < "$TMP_DIR/sources" > "$TMP_DIR/norm.log" 2>&1
-	status=$?
+	: > "$NORM_LOG"
+	files=$(wc -l < "$TMP_DIR/sources" | tr -d ' ')
+
+	while IFS= read -r file
+	do
+		checked=$((checked + 1))
+		printf "\nFILE: %s\n" "$file" >> "$NORM_LOG"
+		norminette "$file" >> "$NORM_LOG" 2>&1
+		if [ $? -ne 0 ]; then
+			status=1
+		fi
+	done < "$TMP_DIR/sources"
+
+	errors=$(grep -c '^Error:' "$NORM_LOG" || true)
 	TOTAL=$((TOTAL + 1))
 
-	if [ "$status" -eq 0 ]; then
+	printf "  %-18s: %s\n" "Files found" "$files"
+	printf "  %-18s: %s\n" "Files checked" "$checked"
+	printf "  %-18s: %s\n" "Errors" "$errors"
+
+	if [ "$status" -eq 0 ] && [ "$errors" -eq 0 ]; then
 		NORM_STATUS="PASS"
 		printf "  ${GREEN}[PASS]${RESET} NORMINETTE\n"
 	else
 		NORM_STATUS="FAIL"
 		ERRORS=$((ERRORS + 1))
 		printf "  ${RED}[FAIL]${RESET} NORMINETTE\n"
-		cat "$TMP_DIR/norm.log"
-		printf "NORMINETTE: ERRORS FOUND\n" >> "$FAILED_TESTS"
+		record_failure_detail "NORMINETTE" "" \
+			"ERRORS FOUND — SEE NORMINETTE LOG BELOW" "N/A"
 	fi
 }
 
 show_valgrind_report()
 {
-	section "9. VALGRIND REPORT"
+	local label
+	local log
+	local lost_bytes=0
+	local current_lost
+
+	section "4. VALGRIND REPORT"
 
 	if [ "$VG_AVAILABLE" -eq 0 ]; then
 		skip "VALGRIND NOT INSTALLED"
@@ -1395,8 +1626,31 @@ show_valgrind_report()
 		return
 	fi
 
-	printf "  Executions checked: %d\n" "$VG_RUNS"
-	printf "  Executions with memory errors: %d\n" "$VG_ERRORS"
+	while IFS='|' read -r label log
+	do
+		if [ -f "$log" ]; then
+			current_lost=$(awk '
+				/definitely lost:/ {
+					gsub(/,/, "", $4);
+					total += $4
+				}
+				/indirectly lost:/ {
+					gsub(/,/, "", $4);
+					total += $4
+				}
+				/possibly lost:/ {
+					gsub(/,/, "", $4);
+					total += $4
+				}
+				END { print total + 0 }
+			' "$log")
+			lost_bytes=$((lost_bytes + current_lost))
+		fi
+	done < "$VG_ERROR_LOG"
+
+	printf "  Executions checked       : %d\n" "$VG_RUNS"
+	printf "  Executions with errors   : %d\n" "$VG_ERRORS"
+	printf "  Lost bytes in failed logs: %d\n" "$lost_bytes"
 
 	if [ "$VG_ERRORS" -eq 0 ]; then
 		printf "  ${GREEN}[PASS]${RESET}\n"
@@ -1407,65 +1661,131 @@ show_valgrind_report()
 	printf "  ${RED}[FAIL]${RESET}\n"
 	VALGRIND_STATUS="FAIL"
 
+	TOTAL=$((TOTAL + VG_ERRORS))
+	ERRORS=$((ERRORS + VG_ERRORS))
+
 	while IFS='|' read -r label log
 	do
-		printf "\n  ${RED}%s${RESET}\n" "$label"
-		cat "$log"
-		printf "VALGRIND / %s\n" "$label" >> "$FAILED_TESTS"
+		record_failure_detail "VALGRIND / $label" "" \
+			"MEMORY ERRORS — SEE VALGRIND LOG" "99"
 	done < "$VG_ERROR_LOG"
+}
 
-	ERRORS=$((ERRORS + VG_ERRORS))
+print_status()
+{
+	local label="$1"
+	local status="$2"
+
+	printf "  %-20s " "$label"
+
+	case "$status" in
+		PASS)
+			printf "${GREEN}[PASS]${RESET}\n"
+			;;
+		FAIL)
+			printf "${RED}[FAIL]${RESET}\n"
+			;;
+		SKIP)
+			printf "${YELLOW}[SKIP]${RESET}\n"
+			;;
+		*)
+			printf "${YELLOW}[%s]${RESET}\n" "$status"
+			;;
+	esac
+}
+
+show_error_details()
+{
+	local index=0
+	local label
+	local input
+	local result
+	local status
+	local log
+
+	if [ ! -s "$FAILED_DETAILS" ] \
+		&& [ ! -s "$VG_ERROR_LOG" ] \
+		&& [ ! -s "$NORM_LOG" ]; then
+		return
+	fi
+
+	section "11. ERROR DETAILS"
+
+	while IFS='|' read -r label input result status
+	do
+		index=$((index + 1))
+
+		printf "\n  [%02d] %s\n" "$index" "$label"
+		printf "       INPUT  : %s\n" "$input"
+		printf "       RESULT : %s\n" "$result"
+		printf "       EXIT   : %s\n" "$status"
+	done < "$FAILED_DETAILS"
+
+	if [ "$VG_ERRORS" -gt 0 ]; then
+		while IFS='|' read -r label log
+		do
+			printf "\n  VALGRIND LOG: %s\n" "$label"
+			if [ -f "$log" ]; then
+				grep -E \
+					"==.*(Invalid|uninitialised|definitely lost|indirectly lost|possibly lost|ERROR SUMMARY:)" \
+					"$log" || true
+			fi
+		done < "$VG_ERROR_LOG"
+	fi
+
+	if [ "$NORM_STATUS" = "FAIL" ] && [ -s "$NORM_LOG" ]; then
+		printf "\n  NORMINETTE LOG\n"
+		cat "$NORM_LOG"
+	fi
 }
 
 final_report()
 {
-	local status
+	local skipped=0
 
 	section "10. FINAL REPORT"
 
-	printf "  BASIC FUNCTIONAL    [%s]\n" "$BASIC_STATUS"
-	printf "  PARSING             [%s]\n" "$PARSING_STATUS"
-	printf "  RANDOM FUNCTIONAL   [%s]\n" "$RANDOM_STATUS"
-	printf "  PERFORMANCE         [%s]\n" "$PERFORMANCE_STATUS"
-	printf "  COMPLEXITY          [%s]\n" "$COMPLEXITY_STATUS"
-	printf "  BONUS CHECKER       [%s]\n" "$BONUS_STATUS"
-	printf "  NORMINETTE          [%s]\n" "$NORM_STATUS"
-	printf "  VALGRIND            [%s]\n" "$VALGRIND_STATUS"
+	print_status "BASIC FUNCTIONAL" "$BASIC_STATUS"
+	print_status "PARSING" "$PARSING_STATUS"
+	print_status "NORMINETTE" "$NORM_STATUS"
+	print_status "VALGRIND" "$VALGRIND_STATUS"
+	print_status "RANDOM FUNCTIONAL" "$RANDOM_STATUS"
+	print_status "PERFORMANCE" "$PERFORMANCE_STATUS"
+	print_status "COMPLEXITY" "$COMPLEXITY_STATUS"
+	print_status "BONUS CHECKER" "$BONUS_STATUS"
 
 	printf "\n  Total tests : %d\n" "$TOTAL"
 	printf "  Passed      : %d\n" "$((TOTAL - ERRORS))"
 	printf "  Failed      : %d\n" "$ERRORS"
 
-	printf "\n  Skipped     : "
 	if [ "$BONUS_STATUS" = "SKIP" ]; then
-		printf "1"
-	else
-		printf "0"
+		skipped=$((skipped + 1))
 	fi
 	if [ "$NORM_STATUS" = "SKIP" ]; then
-		printf " + 1"
+		skipped=$((skipped + 1))
 	fi
 	if [ "$VALGRIND_STATUS" = "SKIP" ]; then
-		printf " + 1"
+		skipped=$((skipped + 1))
 	fi
-	printf "\n"
 
-	if [ -s "$FAILED_TESTS" ]; then
-		printf "\n${RED}FAILED TEST DETAILS${RESET}\n"
-		cat "$FAILED_TESTS"
+	printf "  Skipped     : %d\n" "$skipped"
+
+	if [ "$ERRORS" -eq 0 ] && [ ! -s "$FAILED_DETAILS" ]; then
+		printf "\n  ${GREEN}ALL TESTS PASSED${RESET}\n"
 	else
-		printf "\n${GREEN}ALL TESTS PASSED${RESET}\n"
+		show_error_details
 	fi
 }
 
 section "BUILD"
 
-if ! make all; then
+if make all > "$TMP_DIR/build.log" 2>&1; then
+	printf "  ${GREEN}[PASS]${RESET} MAKE ALL\n"
+else
 	printf "  ${RED}[FAIL]${RESET} MAKE ALL\n"
+	cat "$TMP_DIR/build.log"
 	exit 1
 fi
-
-printf "  ${GREEN}[PASS]${RESET} MAKE ALL\n"
 
 write_checker || exit 1
 chmod +x "$CHECKER_FAST"
@@ -1485,18 +1805,20 @@ fi
 detect_features
 run_basic_tests
 run_parsing_tests
+run_norminette
+show_valgrind_report
 
 if generate_cases; then
 	run_all_random_functional
 else
 	fail "RANDOM CASE GENERATION"
+	record_failure_detail "RANDOM CASE GENERATION" "" \
+		"SHUF NOT AVAILABLE OR CASE GENERATION FAILED" "N/A"
 	RANDOM_STATUS="FAIL"
 fi
 
 run_performance
 test_bonus_checker
-run_norminette
-show_valgrind_report
 final_report
 
 if [ "$ERRORS" -gt 0 ]; then
