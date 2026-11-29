@@ -17,7 +17,7 @@ SRC = parsing/parsing.c \
       core/selector.c \
       core/normalize.c \
       bench/bench.c \
-	  algorithms/small_algorithm.c \
+	  algorithms/small.c \
       algorithms/simple.c \
       algorithms/medium.c \
       algorithms/complex.c
